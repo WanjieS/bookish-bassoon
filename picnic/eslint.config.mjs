@@ -7,7 +7,6 @@ const eslintConfig = defineConfig([
   ...nextTs,
   // Override default ignores of eslint-config-next.
   globalIgnores([
-    "picnic/**", // stray duplicate copy of the project
     // Default ignores of eslint-config-next:
     ".next/**",
     "out/**",
