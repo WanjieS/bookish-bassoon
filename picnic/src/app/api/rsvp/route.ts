@@ -7,8 +7,12 @@ function newPassId() {
   return `0x29${randomBytes(2).toString("hex").toUpperCase()}`;
 }
 
+/** Drizzle wraps driver errors, so walk the `cause` chain for SQLite's message. */
 function isUniqueViolation(e: unknown, column: string) {
-  return e instanceof Error && /UNIQUE constraint failed/i.test(e.message) && e.message.includes(column);
+  for (let err = e; err instanceof Error; err = err.cause) {
+    if (/UNIQUE constraint failed/i.test(err.message) && err.message.includes(column)) return true;
+  }
+  return false;
 }
 
 export async function POST(req: Request) {
@@ -25,13 +29,13 @@ export async function POST(req: Request) {
   if (!parsed.ok) return Response.json({ error: "Validation failed.", errors: parsed.errors }, { status: 422 });
 
   const { name, contact, role } = parsed.data;
-  const db = getDb();
+  const db = await getDb();
   const createdAt = Date.now();
 
   for (let attempt = 0; attempt < 5; attempt++) {
     const passId = newPassId();
     try {
-      db.insert(schema.rsvps)
+      await db.insert(schema.rsvps)
         .values({ name, contact, role, passId, createdAt })
         .run();
       return Response.json({ pass: { name, passId, role, createdAt } }, { status: 201 });

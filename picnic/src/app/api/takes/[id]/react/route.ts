@@ -14,24 +14,24 @@ export async function POST(req: Request, ctx: RouteContext<"/api/takes/[id]/reac
     return Response.json({ error: "Bad reaction." }, { status: 400 });
 
   const voterId = (await getVoterId(true))!;
-  const db = getDb();
+  const db = await getDb();
   const t = schema.takes;
   const r = schema.takeReactions;
   const col = kind === "fire" ? t.fire : t.skull;
 
-  const result = db.transaction((tx) => {
-    const take = tx.select({ id: t.id }).from(t).where(eq(t.id, id)).get();
+  const result = await db.transaction(async (tx) => {
+    const take = await tx.select({ id: t.id }).from(t).where(eq(t.id, id)).get();
     if (!take) return null;
     const match = and(eq(r.takeId, id), eq(r.voterId, voterId), eq(r.kind, kind));
-    const existing = tx.select().from(r).where(match).get();
+    const existing = await tx.select().from(r).where(match).get();
     if (existing) {
-      tx.delete(r).where(match).run();
-      tx.update(t).set({ [kind]: sql`MAX(${col} - 1, 0)` }).where(eq(t.id, id)).run();
+      await tx.delete(r).where(match).run();
+      await tx.update(t).set({ [kind]: sql`MAX(${col} - 1, 0)` }).where(eq(t.id, id)).run();
     } else {
-      tx.insert(r).values({ takeId: id, voterId, kind }).run();
-      tx.update(t).set({ [kind]: sql`${col} + 1` }).where(eq(t.id, id)).run();
+      await tx.insert(r).values({ takeId: id, voterId, kind }).run();
+      await tx.update(t).set({ [kind]: sql`${col} + 1` }).where(eq(t.id, id)).run();
     }
-    const counts = tx.select({ fire: t.fire, skull: t.skull }).from(t).where(eq(t.id, id)).get()!;
+    const counts = (await tx.select({ fire: t.fire, skull: t.skull }).from(t).where(eq(t.id, id)).get())!;
     return { ...counts, active: !existing };
   });
 

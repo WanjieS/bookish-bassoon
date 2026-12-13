@@ -1,12 +1,13 @@
 import "server-only";
-import Database from "better-sqlite3";
-import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { createClient, type Client } from "@libsql/client";
+import { drizzle, type LibSQLDatabase } from "drizzle-orm/libsql";
 import fs from "node:fs";
 import path from "node:path";
 import * as schema from "./schema";
 
 /**
- * Zero-config SQLite. Tables are created on first connection, so `npm run dev`
+ * libSQL (Turso). In production set TURSO_DATABASE_URL + TURSO_AUTH_TOKEN.
+ * Locally, with neither set, it falls back to a plain SQLite file — zero config. Tables are created on first connection, so `npm run dev`
  * works with no migration step. The DDL mirrors ./schema.ts — keep them in sync.
  */
 const DDL = `
@@ -54,33 +55,46 @@ const SEED_TAKES: [string, string][] = [
   ["Dark mode is a personality, not a preference.", "kernel_panic"],
 ];
 
-type Db = BetterSQLite3Database<typeof schema>;
-const g = globalThis as unknown as { __picnicDb?: Db };
+type Db = LibSQLDatabase<typeof schema>;
+const g = globalThis as unknown as { __picnicDb?: Promise<Db> };
 
-export function getDb(): Db {
-  if (g.__picnicDb) return g.__picnicDb;
-
+function makeClient(): Client {
+  const url = process.env.TURSO_DATABASE_URL;
+  if (url) return createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
   const file = path.resolve(/*turbopackIgnore: true*/ process.cwd(), process.env.DATABASE_PATH || "./data/picnic.db");
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const sqlite = new Database(file);
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("busy_timeout = 3000");
-  sqlite.exec(DDL);
+  return createClient({ url: `file:${file}` });
+}
+
+async function init(): Promise<Db> {
+  const client = makeClient();
+  await client.executeMultiple(DDL);
 
   // Migration: the event has no food, so older databases drop the dietary columns.
-  const cols = (sqlite.prepare("PRAGMA table_info(rsvps)").all() as { name: string }[]).map((c) => c.name);
-  for (const c of ["dietary", "dietary_other"]) if (cols.includes(c)) sqlite.exec(`ALTER TABLE rsvps DROP COLUMN ${c}`);
+  const cols = (await client.execute("PRAGMA table_info(rsvps)")).rows.map((r) => String(r.name));
+  for (const c of ["dietary", "dietary_other"]) if (cols.includes(c)) await client.execute(`ALTER TABLE rsvps DROP COLUMN ${c}`);
 
-  const { n } = sqlite.prepare("SELECT COUNT(*) AS n FROM takes").get() as { n: number };
+  const n = Number((await client.execute("SELECT COUNT(*) AS n FROM takes")).rows[0].n);
   if (n === 0 && process.env.SEED_DEMO_TAKES !== "false") {
-    const ins = sqlite.prepare(
-      "INSERT INTO takes (body, spice, fire, skull, author_hash, created_at) VALUES (?, ?, ?, ?, 'seed', ?)",
-    );
     const now = Date.now();
-    SEED_TAKES.forEach(([body, spice], i) => ins.run(body, spice, 3 + i * 2, i, now - (i + 1) * 3_600_000));
+    await client.batch(
+      SEED_TAKES.map(([body, spice], i) => ({
+        sql: "INSERT INTO takes (body, spice, fire, skull, author_hash, created_at) VALUES (?, ?, ?, ?, 'seed', ?)",
+        args: [body, spice, 3 + i * 2, i, now - (i + 1) * 3_600_000],
+      })),
+      "write",
+    );
   }
 
-  g.__picnicDb = drizzle(sqlite, { schema });
+  return drizzle(client, { schema });
+}
+
+/** Connects (and bootstraps the schema) once per server instance. */
+export function getDb(): Promise<Db> {
+  g.__picnicDb ??= init().catch((e) => {
+    g.__picnicDb = undefined; // retry on the next request
+    throw e;
+  });
   return g.__picnicDb;
 }
 

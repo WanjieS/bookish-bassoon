@@ -9,7 +9,7 @@ export async function GET(req: Request) {
   const sortParam = new URL(req.url).searchParams.get("sort");
   const sort: TakeSort = sortParam === "spiciest" || sortParam === "top" ? sortParam : "newest";
   const voter = await getVoterId(false);
-  return Response.json({ takes: listTakes(sort, voter) }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ takes: await listTakes(sort, voter) }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req: Request) {
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   const mod = moderateTake(v.body);
   if (!mod.ok) return Response.json({ error: mod.reason }, { status: 422 });
 
-  const row = getDb()
+  const row = await (await getDb())
     .insert(schema.takes)
     .values({ body: mod.text, spice: v.spice, authorHash: fp, createdAt: Date.now() })
     .returning({

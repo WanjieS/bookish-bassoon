@@ -17,8 +17,8 @@ export type TakeSort = "newest" | "spiciest" | "top";
 
 const SPICE_RANK = sql`CASE ${schema.takes.spice} WHEN 'kernel_panic' THEN 3 WHEN 'controversial' THEN 2 ELSE 1 END`;
 
-export function listTakes(sort: TakeSort, voterId: string | null, limit = 200): PublicTake[] {
-  const db = getDb();
+export async function listTakes(sort: TakeSort, voterId: string | null, limit = 200): Promise<PublicTake[]> {
+  const db = await getDb();
   const t = schema.takes;
   const order =
     sort === "top"
@@ -27,7 +27,7 @@ export function listTakes(sort: TakeSort, voterId: string | null, limit = 200): 
         ? [desc(SPICE_RANK), desc(sql`${t.fire} + ${t.skull}`), desc(t.createdAt)]
         : [desc(t.createdAt)];
 
-  const rows = db
+  const rows = await db
     .select({ id: t.id, body: t.body, spice: t.spice, fire: t.fire, skull: t.skull, starred: t.starred, createdAt: t.createdAt })
     .from(t)
     .orderBy(...order)
@@ -35,7 +35,7 @@ export function listTakes(sort: TakeSort, voterId: string | null, limit = 200): 
     .all();
 
   if (!voterId) return rows;
-  const mine = db
+  const mine = await db
     .select({ takeId: schema.takeReactions.takeId, kind: schema.takeReactions.kind })
     .from(schema.takeReactions)
     .where(eq(schema.takeReactions.voterId, voterId))

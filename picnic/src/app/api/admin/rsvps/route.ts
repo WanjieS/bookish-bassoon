@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   const q = (url.searchParams.get("q") || "").toLowerCase().trim();
   const role = url.searchParams.get("role") || "";
 
-  const all = getDb().select().from(schema.rsvps).orderBy(desc(schema.rsvps.createdAt)).all();
+  const all = await (await getDb()).select().from(schema.rsvps).orderBy(desc(schema.rsvps.createdAt)).all();
   const rows = all.filter(
       (r) =>
         (!q || r.name.toLowerCase().includes(q) || r.contact.includes(q) || r.passId.toLowerCase().includes(q)) &&

@@ -9,7 +9,7 @@
 - **Hot Takes wall**: anonymous masonry wall with spice levels, 🔥/💀 reactions, sorting, profanity and spam filtering, and rate limits.
 - **/admin (Mission Control)**: password login with a signed httpOnly cookie, metrics, role breakdown, searchable RSVP table with CSV export, moderation (star or delete), and a projector **Stage View**.
 
-Stack: Next.js 16 (App Router, Cache Components), TypeScript, Tailwind CSS v4, Framer Motion, SQLite (better-sqlite3) with the Drizzle ORM.
+Stack: Next.js 16 (App Router, Cache Components), TypeScript, Tailwind CSS v4, Framer Motion, SQLite via libSQL / [Turso](https://turso.tech) with the Drizzle ORM.
 
 ## Quick start
 
@@ -19,7 +19,7 @@ cp .env.example .env.local   # then set ADMIN_PASSWORD (and ideally SESSION_SECR
 npm run dev                  # http://localhost:3000  ·  admin at /admin
 ```
 
-The database is set up for you. On first request the app creates `./data/picnic.db` and its tables (see `src/db/index.ts`) and seeds four demo hot takes. To start empty, set `SEED_DEMO_TAKES=false`. To reset, stop the server and delete `./data`.
+The database is set up for you. Locally (no Turso variables set) the first request creates `./data/picnic.db`; in production it connects to Turso. Either way it creates its tables on first request (see `src/db/index.ts`) and seeds four demo hot takes. To start empty, set `SEED_DEMO_TAKES=false`. To reset, stop the server and delete `./data`.
 
 ## Put in the real event details
 
@@ -33,6 +33,16 @@ The database is set up for you. On first request the app creates `./data/picnic.
 - In the CSV export, cells that start with `= + - @` are escaped, so the file is safe to open in Excel or Sheets.
 - The rate limiter runs in memory, which suits a single server. If you deploy to serverless with many instances, swap in Redis or Upstash (`src/lib/rate-limit.ts`).
 
-## Deploying
+## Deploying to Vercel
 
-SQLite needs a disk that persists between restarts. A VPS, Railway, Fly.io with a volume, or Render with a disk all work. On Vercel's serverless functions the disk is temporary, so you would need to move to Postgres there. The Drizzle schema in `src/db/schema.ts` carries over with `drizzle-orm/pg-core` (for example on Supabase).
+Vercel's disk is read-only and temporary, so production uses a hosted [Turso](https://turso.tech) database (hosted SQLite, free tier).
+
+1. **Create the database** (Turso CLI, or the Turso dashboard):
+   ```bash
+   turso db create cs29-picnic
+   turso db show cs29-picnic --url        # → TURSO_DATABASE_URL
+   turso db tokens create cs29-picnic     # → TURSO_AUTH_TOKEN
+   ```
+2. **Import the GitHub repo in Vercel** (Add New → Project). Set **Root Directory** to `picnic`.
+3. **Add environment variables**: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `ADMIN_PASSWORD`, `SESSION_SECRET`. Optionally `SEED_DEMO_TAKES=false`.
+4. Deploy. Tables are created on the first request. Every push to `main` redeploys.
